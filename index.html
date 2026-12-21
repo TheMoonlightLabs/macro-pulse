@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Macro-Pulse — Live Markets & Open Data Intelligence</title>
+  <style>
+    :root { --bg: #0b1020; --card: #121a30; --text: #e6edf7; --muted: #93a4c3; --accent: #38bdf8; --ok: #34d399; --border: #233054; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    .wrap { max-width: 1020px; margin: 0 auto; padding: 28px 18px 48px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 22px; }
+    h1 { margin: 0; font-size: 1.65rem; letter-spacing: -0.02em; }
+    .meta { color: var(--muted); font-size: 0.9rem; }
+    .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #172546; color: var(--accent); font-size: 0.82rem; font-weight: 600; margin-right: 6px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 14px; margin: 18px 0 24px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+    .label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .val { font-size: 1.45rem; font-weight: 700; margin-top: 4px; }
+    .summary { background: #101d38; border-left: 3px solid var(--accent); padding: 14px 16px; border-radius: 8px; margin-bottom: 22px; }
+    table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+    th { color: var(--muted); font-weight: 600; }
+    a { color: var(--accent); text-decoration: none; }
+    button { background: var(--accent); color: #06101f; border: 0; border-radius: 8px; padding: 7px 14px; font-weight: 600; cursor: pointer; }
+    footer { margin-top: 28px; color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Macro-Pulse Live Dashboard</h1>
+        <div class="meta" id="ts">Fetching live market regime...</div>
+      </div>
+      <div>
+        <button id="refresh">Refresh Live Data</button>
+      </div>
+    </header>
+
+    <div id="pills" style="margin-bottom:14px;"></div>
+    <div class="summary" id="summary">Loading live briefing from Cloudflare Worker API...</div>
+
+    <div class="grid" id="levels"></div>
+
+    <h2 style="font-size:1.15rem; margin: 22px 0 10px;">30-Day Cross-Asset Return Correlations</h2>
+    <table>
+      <thead><tr><th>Pair</th><th>30d Pearson r</th></tr></thead>
+      <tbody id="corr-body"><tr><td colspan="2">Loading...</td></tr></tbody>
+    </table>
+
+    <footer>
+      Live API: <a href="https://an-omar-macro-pulse-api.moonlightlabs.workers.dev/v1/briefing" target="_blank">/v1/briefing</a> ·
+      <a href="https://an-omar-macro-pulse-api.moonlightlabs.workers.dev/v1/snapshot" target="_blank">/v1/snapshot</a> ·
+      <a href="https://an-omar-macro-pulse-api.moonlightlabs.workers.dev/v1/correlations" target="_blank">/v1/correlations</a>
+    </footer>
+  </div>
+  <script>
+    const API = "https://an-omar-macro-pulse-api.moonlightlabs.workers.dev";
+    async function load() {
+      document.getElementById("ts").textContent = "Refreshing...";
+      try {
+        const [bRes, cRes] = await Promise.all([
+          fetch(`${API}/v1/briefing`),
+          fetch(`${API}/v1/correlations`)
+        ]);
+        const b = await bRes.json();
+        const c = await cRes.json();
+        document.getElementById("ts").textContent = `Updated UTC: ${b.timestamp_utc} · v${b.version}`;
+        document.getElementById("pills").innerHTML = [
+          `Posture: ${b.regime.risk_posture}`,
+          `Vol: ${b.regime.volatility_regime}`,
+          `BTC/SPX: ${b.regime.crypto_equity_coupling}`
+        ].map(t => `<span class="pill">${t}</span>`).join("");
+        document.getElementById("summary").textContent = b.summary;
+
+        const lv = b.key_levels || {};
+        const items = [
+          ["S&P 500", lv.sp500?.toLocaleString()],
+          ["VIX", lv.vix],
+          ["US 10Y Yield", lv.us_10y_yield_pct != null ? lv.us_10y_yield_pct + "%" : "—"],
+          ["WTI Crude", lv.wti_crude_usd != null ? "$" + lv.wti_crude_usd : "—"],
+          ["Gold", lv.gold_usd != null ? "$" + lv.gold_usd.toLocaleString() : "—"],
+          ["Bitcoin", lv.btc_usd != null ? "$" + lv.btc_usd.toLocaleString() : "—"],
+          ["EUR / USD", lv.eur_per_usd]
+        ];
+        document.getElementById("levels").innerHTML = items.map(([k, v]) =>
+          `<div class="card"><div class="label">${k}</div><div class="val">${v ?? "—"}</div></div>`
+        ).join("");
+
+        const pairs = c.correlations || {};
+        document.getElementById("corr-body").innerHTML = Object.entries(pairs)
+          .map(([k, v]) => `<tr><td>${k}</td><td>${typeof v === "number" ? v.toFixed(3) : v}</td></tr>`)
+          .join("") || `<tr><td colspan="2">No correlation pairs returned</td></tr>`;
+      } catch (err) {
+        document.getElementById("summary").textContent = "Error fetching live API: " + err.message;
+      }
+    }
+    document.getElementById("refresh").addEventListener("click", load);
+    load();
+  </script>
+</body>
+</html>
